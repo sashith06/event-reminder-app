@@ -1,0 +1,441 @@
+/**
+ * AddEventScreen.js
+ * 
+ * Screen for adding new events. Users can input event details like title,
+ * description, date, time, and category. The event is saved to AsyncStorage
+ * and a notification is scheduled.
+ */
+
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  Alert,
+  StyleSheet,
+  Platform,
+} from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
+
+// Import services
+import { addEvent } from '../services/DatabaseService';
+import { scheduleEventNotification } from '../services/LocalNotificationService';
+
+// Import utils
+import { validateEventData, getCurrentDate, getCurrentTime } from '../utils/helpers';
+import { EVENT_CATEGORIES, CATEGORY_COLORS } from '../utils/constants';
+
+const AddEventScreen = ({ navigation }) => {
+  const [formData, setFormData] = useState({
+    title: '',
+    description: '',
+    date: getCurrentDate(),
+    time: getCurrentTime(),
+    category: 'Personal',
+  });
+  
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  /**
+   * Handle form field changes
+   */
+  const handleInputChange = (field, value) => {
+    setFormData(prev => ({
+      ...prev,
+      [field]: value
+    }));
+  };
+
+  /**
+   * Handle date selection
+   */
+  const handleDateChange = (event, selectedDate) => {
+    setShowDatePicker(false);
+    if (selectedDate) {
+      const dateString = selectedDate.toISOString().split('T')[0];
+      handleInputChange('date', dateString);
+    }
+  };
+
+  /**
+   * Handle time selection
+   */
+  const handleTimeChange = (event, selectedTime) => {
+    setShowTimePicker(false);
+    if (selectedTime) {
+      const hours = selectedTime.getHours().toString().padStart(2, '0');
+      const minutes = selectedTime.getMinutes().toString().padStart(2, '0');
+      const timeString = `${hours}:${minutes}`;
+      handleInputChange('time', timeString);
+    }
+  };
+
+  /**
+   * Handle category selection
+   */
+  const handleCategorySelect = (category) => {
+    handleInputChange('category', category);
+  };
+
+  /**
+   * Handle form submission
+   */
+  const handleSubmit = async () => {
+    try {
+      setSaving(true);
+
+      // Validate form data
+      const validation = validateEventData(formData);
+      if (!validation.isValid) {
+        Alert.alert('Validation Error', validation.errors.join('\n'));
+        return;
+      }
+
+      // Save event to AsyncStorage
+      const newEvent = await addEvent(formData);
+      if (!newEvent) {
+        Alert.alert('Error', 'Failed to save event. Please try again.');
+        return;
+      }
+
+      // Schedule notification
+      const notificationId = await scheduleEventNotification(newEvent);
+      if (notificationId) {
+        // Update event with notification ID
+        newEvent.notificationId = notificationId;
+      }
+
+      // Show success message
+      Alert.alert(
+        'Success',
+        'Event created successfully!',
+        [
+          {
+            text: 'OK',
+            onPress: () => navigation.goBack()
+          }
+        ]
+      );
+
+    } catch (error) {
+      console.error('Error creating event:', error);
+      Alert.alert('Error', 'Failed to create event. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /**
+   * Format date for display
+   */
+  const formatDateForDisplay = (dateString) => {
+    const date = new Date(dateString);
+    return date.toLocaleDateString('en-US', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
+    });
+  };
+
+  /**
+   * Format time for display
+   */
+  const formatTimeForDisplay = (timeString) => {
+    const [hours, minutes] = timeString.split(':');
+    const date = new Date();
+    date.setHours(parseInt(hours, 10));
+    date.setMinutes(parseInt(minutes, 10));
+    
+    return date.toLocaleTimeString('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
+  };
+
+  return (
+    <View style={styles.container}>
+      <StatusBar style="dark" />
+      
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        {/* Header */}
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Add New Event</Text>
+          <Text style={styles.headerSubtitle}>
+            Fill in the details to create your event
+          </Text>
+        </View>
+
+        {/* Form */}
+        <View style={styles.form}>
+          {/* Title Input */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Event Title *</Text>
+            <View style={styles.inputContainer}>
+              <Ionicons name="create-outline" size={20} color="#666" style={styles.inputIcon} />
+              <TextInput
+                style={styles.textInput}
+                value={formData.title}
+                onChangeText={(text) => handleInputChange('title', text)}
+                placeholder="Enter event title"
+                placeholderTextColor="#999"
+                maxLength={100}
+              />
+            </View>
+          </View>
+
+          {/* Description Input */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Description</Text>
+            <View style={[styles.inputContainer, styles.textAreaContainer]}>
+              <Ionicons name="document-text-outline" size={20} color="#666" style={styles.inputIcon} />
+              <TextInput
+                style={[styles.textInput, styles.textArea]}
+                value={formData.description}
+                onChangeText={(text) => handleInputChange('description', text)}
+                placeholder="Add event description (optional)"
+                placeholderTextColor="#999"
+                multiline
+                numberOfLines={3}
+                maxLength={500}
+                textAlignVertical="top"
+              />
+            </View>
+          </View>
+
+          {/* Date Selection */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Date *</Text>
+            <TouchableOpacity 
+              style={styles.inputContainer}
+              onPress={() => setShowDatePicker(true)}
+            >
+              <Ionicons name="calendar-outline" size={20} color="#666" style={styles.inputIcon} />
+              <Text style={styles.dateTimeText}>
+                {formatDateForDisplay(formData.date)}
+              </Text>
+              <Ionicons name="chevron-down" size={16} color="#999" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Time Selection */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Time *</Text>
+            <TouchableOpacity 
+              style={styles.inputContainer}
+              onPress={() => setShowTimePicker(true)}
+            >
+              <Ionicons name="time-outline" size={20} color="#666" style={styles.inputIcon} />
+              <Text style={styles.dateTimeText}>
+                {formatTimeForDisplay(formData.time)}
+              </Text>
+              <Ionicons name="chevron-down" size={16} color="#999" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Category Selection */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Category *</Text>
+            <View style={styles.categoryContainer}>
+              {EVENT_CATEGORIES.filter(cat => cat !== 'All').map((category) => {
+                const isSelected = formData.category === category;
+                const categoryColor = CATEGORY_COLORS[category];
+                
+                return (
+                  <TouchableOpacity
+                    key={category}
+                    style={[
+                      styles.categoryButton,
+                      isSelected && { 
+                        backgroundColor: categoryColor,
+                        borderColor: categoryColor 
+                      }
+                    ]}
+                    onPress={() => handleCategorySelect(category)}
+                  >
+                    <Text
+                      style={[
+                        styles.categoryButtonText,
+                        isSelected && { color: '#FFFFFF' }
+                      ]}
+                    >
+                      {category}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+
+      {/* Submit Button */}
+      <View style={styles.buttonContainer}>
+        <TouchableOpacity
+          style={[styles.submitButton, saving && styles.submitButtonDisabled]}
+          onPress={handleSubmit}
+          disabled={saving}
+        >
+          {saving ? (
+            <Text style={styles.submitButtonText}>Creating Event...</Text>
+          ) : (
+            <>
+              <Ionicons name="checkmark" size={20} color="#FFFFFF" style={styles.buttonIcon} />
+              <Text style={styles.submitButtonText}>Create Event</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {/* Date Picker */}
+      {showDatePicker && (
+        <DateTimePicker
+          value={new Date(formData.date)}
+          mode="date"
+          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+          onChange={handleDateChange}
+          minimumDate={new Date()}
+        />
+      )}
+
+      {/* Time Picker */}
+      {showTimePicker && (
+        <DateTimePicker
+          value={new Date(`2000-01-01T${formData.time}`)}
+          mode="time"
+          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+          onChange={handleTimeChange}
+        />
+      )}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#F8F9FA',
+  },
+  scrollView: {
+    flex: 1,
+  },
+  header: {
+    padding: 20,
+    backgroundColor: '#FFFFFF',
+  },
+  headerTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#333',
+    marginBottom: 4,
+  },
+  headerSubtitle: {
+    fontSize: 16,
+    color: '#666',
+  },
+  form: {
+    padding: 20,
+  },
+  inputGroup: {
+    marginBottom: 24,
+  },
+  label: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 8,
+  },
+  inputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+  },
+  textAreaContainer: {
+    alignItems: 'flex-start',
+    paddingVertical: 16,
+  },
+  inputIcon: {
+    marginRight: 12,
+  },
+  textInput: {
+    flex: 1,
+    fontSize: 16,
+    color: '#333',
+  },
+  textArea: {
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  dateTimeText: {
+    flex: 1,
+    fontSize: 16,
+    color: '#333',
+  },
+  categoryContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  categoryButton: {
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#E0E0E0',
+    backgroundColor: '#FFFFFF',
+  },
+  categoryButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#666',
+  },
+  buttonContainer: {
+    padding: 20,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E0E0E0',
+  },
+  submitButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#6C5CE7',
+    paddingVertical: 16,
+    borderRadius: 12,
+    shadowColor: '#6C5CE7',
+    shadowOffset: {
+      width: 0,
+      height: 4,
+    },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  submitButtonDisabled: {
+    backgroundColor: '#CCC',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  buttonIcon: {
+    marginRight: 8,
+  },
+  submitButtonText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+});
+
+export default AddEventScreen;
